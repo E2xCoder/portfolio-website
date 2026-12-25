@@ -1,15 +1,17 @@
-import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import { Zalando_Sans } from 'next/font/google';
 import './globals.css';
 import Script from 'next/script';
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
-const inter = Inter({ subsets: ['latin'] });
+const text = Zalando_Sans({ subsets: ['latin'], axes: ['wdth'], variable: '--font-text' });
 
 export const metadata: Metadata = {
-  title: 'Emre Eren - Software Developer',
-  description: 'Portfolio website of Emre Eren, Software Developer from Germany',
+  title: 'Emre Eren, Computer Science student in Berlin',
+  description: 'Projects and skills of Emre Eren, a Computer Science student in Berlin who works on cybersecurity, cloud and AI.',
 };
+
+export const viewport: Viewport = { themeColor: '#000000' };
 
 export default function RootLayout({
   children,
@@ -17,8 +19,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html suppressHydrationWarning>
-      <body className={inter.className}>
+    <html lang="en" className={text.variable} suppressHydrationWarning>
+      <body>
+        <noscript>
+          <style>{'.scene, .scene ~ *, [style*="opacity"] { opacity: 1 !important; transform: none !important }'}</style>
+        </noscript>
         {children}
         <SpeedInsights />
 
