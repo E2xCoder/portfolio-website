@@ -22,8 +22,9 @@ import { live } from '@/lib/live';
 import { SIZES, step, weight } from '@/lib/mind';
 import type { Board } from './board';
 import { COPY, down, FLOOR, MIND, up } from './path';
+import { glowing, LIVE, MOVING } from './film';
 import * as glsl from './shaders';
-import { add, ease, glass, now, uniforms } from './surface';
+import { add, ease, glass, now, pane, uniforms } from './surface';
 
 type Props = { board: Board; calm: boolean };
 
@@ -68,7 +69,7 @@ const HALL = { from: 83.2, racks: 15, step: 2.06, side: 3.1 };
 const HALL_END = HALL.from + HALL.racks * HALL.step + 1.4;
 
 export function Hall({ board }: Props) {
-  const { group, shapes, solid, mirror, ground, floor } = useMemo(() => {
+  const { group, shapes, solid, mirror, lamps, lights, ground, floor } = useMemo(() => {
     const racks: Record<string, number[]> = { rackA: [], rackB: [] };
     for (let i = 0; i < HALL.racks; i++)
       for (const side of [-1, 1]) {
@@ -80,11 +81,15 @@ export function Hall({ board }: Props) {
     const parts: [string, number[]][] = [...Object.entries(racks), ['bay', bays], ['door', doors]];
     const paint = (uFlip: number) =>
       new ShaderMaterial({ uniforms: { ...uniforms, uFlip: { value: uFlip } }, defines: { HALL: 1 }, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment, ...(uFlip && { side: BackSide }) });
+    const shapes = parts.map(([part, rows]) => board.many(part, new Float32Array(rows)));
+    const [solid, mirror] = [paint(0), paint(1)];
     return {
       group: new Group(),
-      shapes: parts.map(([part, rows]) => board.many(part, new Float32Array(rows))),
-      solid: paint(0),
-      mirror: paint(1),
+      shapes,
+      solid,
+      mirror,
+      lamps: shapes.map((g, i) => board.lamps(parts[i][0], g)),
+      lights: [glowing(solid), glowing(mirror)],
       ground: new PlaneGeometry(9.2, HALL_END - 72).rotateX(-Math.PI / 2).translate(0, FLOOR, -(HALL_END + 72) / 2),
       floor: new ShaderMaterial({ uniforms, defines: { HALL: 1 }, vertexShader: glsl.boardVertex, fragmentShader: glsl.floorFragment, ...glass }),
     };
@@ -97,6 +102,7 @@ export function Hall({ board }: Props) {
       {shapes.map((g, i) => <mesh key={i} geometry={g} material={solid} frustumCulled={false} />)}
       {shapes.map((g, i) => <mesh key={i} geometry={g} material={mirror} frustumCulled={false} renderOrder={1} />)}
       <mesh geometry={ground} material={floor} renderOrder={2} frustumCulled={false} />
+      {lights.map((m, k) => lamps.map((g, i) => <mesh key={`${k}${i}`} layers={LIVE} geometry={g} material={m} frustumCulled={false} />))}
     </primitive>
   );
 }
@@ -162,19 +168,15 @@ export function Mind({ calm }: Props) {
       });
     });
     const quad = new PlaneGeometry(2, 2);
-    return {
-      group: new Group(),
-      values,
-      act,
-      shown: SIZES.map((n) => new Float32Array(n)),
-      meshes: [
+    // Links and digits are nothing but light.
+    const meshes: { geometry: BufferGeometry; material: ShaderMaterial; layers?: number; look?: object }[] = [
+        { geometry: new PlaneGeometry(60, 60).translate(MIND.mouth[0], MIND.height, -MIND.mouth[1]), material: new ShaderMaterial({ uniforms, vertexShader: glsl.pictureVertex, fragmentShader: glsl.mouthFragment }) },
         { geometry: repeat(new BoxGeometry(0.4, 0.4, 0.1), { at: rows([0]) }), material: new ShaderMaterial({ uniforms: own(0), vertexShader: glsl.tileVertex, fragmentShader: glsl.tileFragment }) },
         { geometry: repeat(new IcosahedronGeometry(1, 3), { at: rows([1, 2]) }), material: new ShaderMaterial({ uniforms: own(1), vertexShader: glsl.nodeVertex, fragmentShader: glsl.nodeFragment }) },
-        { geometry: repeat(quad, { a: { data: new Float32Array(a), size: 4 }, b: { data: new Float32Array(b), size: 4 } }), material: new ShaderMaterial({ uniforms: own(1), vertexShader: glsl.linkVertex, fragmentShader: glsl.linkFragment, ...add }) },
-        { geometry: repeat(quad, { at: rows([3]) }), material: new ShaderMaterial({ uniforms: own(3), vertexShader: glsl.digitVertex, fragmentShader: glsl.digitFragment, ...glass }) },
-        { geometry: new PlaneGeometry(60, 60).translate(MIND.mouth[0], MIND.height, -MIND.mouth[1]), material: new ShaderMaterial({ uniforms, vertexShader: glsl.pictureVertex, fragmentShader: glsl.mouthFragment }) },
-      ],
-    };
+        { geometry: repeat(quad, { a: { data: new Float32Array(a), size: 4 }, b: { data: new Float32Array(b), size: 4 } }), material: new ShaderMaterial({ uniforms: own(1), vertexShader: glsl.linkVertex, fragmentShader: glsl.linkFragment, ...add }), layers: MOVING },
+        { geometry: repeat(quad, { at: rows([3]) }), material: new ShaderMaterial({ uniforms: own(3), vertexShader: glsl.digitVertex, fragmentShader: glsl.digitFragment, ...glass }), layers: MOVING, look: pane },
+    ];
+    return { group: new Group(), values, act, shown: SIZES.map((n) => new Float32Array(n)), meshes: [...meshes, ...meshes.map(({ geometry, material, look }) => ({ geometry, material: glowing(material, look), layers: LIVE }))] };
   }, []);
 
   useFrame((_, dt) => {
@@ -186,7 +188,7 @@ export function Mind({ calm }: Props) {
       const goal = l ? step(l - 1, shown[l - 1]) : live.input;
       layer.forEach((v, i) => {
         layer[i] = v + (goal[i] - v) * k;
-        if (Math.abs(goal[i] - layer[i]) > 0.02) now.stir = true;
+        if (now.quiet && Math.abs(goal[i] - layer[i]) > 0.02) now.stir = true;
         values[START[l] + i] = l === 1 || l === 2 ? 1 - Math.exp(-layer[i] / 3) : layer[i];
       });
     });
@@ -195,7 +197,7 @@ export function Mind({ calm }: Props) {
 
   return (
     <primitive object={group}>
-      {meshes.map((m, i) => <mesh key={i} geometry={m.geometry} material={m.material} frustumCulled={false} renderOrder={i} />)}
+      {meshes.map(({ geometry, material, layers }, i) => <mesh key={i} geometry={geometry} material={material} layers={layers} frustumCulled={false} renderOrder={i} />)}
     </primitive>
   );
 }

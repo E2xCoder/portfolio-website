@@ -6,9 +6,10 @@ import { DataTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, RepeatW
 import { live } from '@/lib/live';
 import { loadBoard, type Board } from './board';
 import { Chips, City, Hat, Letters, Pictures, Shield } from './City';
-import { dim, Film } from './film';
-import { burst, move, Sparks, Streaks } from './Lights';
+import { Film, picture } from './film';
+import { burst, move, Packets, Sparks, Streaks } from './Lights';
 import { FLOOR, route, SHOTS } from './path';
+import { Prints } from './Prints';
 import { ease, now, panels, surface } from './surface';
 import { Hall, Mind, Tunnels } from './Under';
 
@@ -44,7 +45,7 @@ const side = new Vector3();
 const ray = new Vector3();
 const last = new Vector3();
 
-function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStuck: () => void }) {
+function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean; slow: boolean; onStuck: () => void }) {
   const film = useMemo(() => new Film(slow), [slow]);
   const invalidate = useThree((s) => s.invalidate);
   const state = useRef({
@@ -54,9 +55,15 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
     read: [] as number[],
     y: -1,
     page: 0,
+    /** Seconds since the start in which the camera moved, and all of them. */
     age: 0,
+    time: 0,
+    /** Where the cursor is, the light that follows it, and how bright that is. */
     mouse: new Vector2(),
+    point: new Vector2(),
     hand: 0,
+    glow: 0,
+    pulse: false,
     fade: 1,
     jump: false,
     cut: true,
@@ -66,7 +73,6 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
     rest: false,
     done: false,
     key: '',
-    follows: true,
   }).current;
 
   useEffect(() => {
@@ -81,17 +87,13 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
     watch.observe(document.body);
 
     const move = (e: PointerEvent) => {
-      if (film.slow || state.rest) return;
       state.mouse.set((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
-      if (!state.hand) now.mouse.copy(state.mouse);
+      if (!state.hand || e.pointerType !== 'mouse') state.point.copy(state.mouse);
       state.hand = 1;
     };
     const click = (e: PointerEvent) => {
-      if (film.slow || state.rest) return;
       move(e);
-      if (e.pointerType !== 'mouse') now.mouse.copy(state.mouse);
-      const { x, z } = surface.uHand.value;
-      surface.uWave.value.set(x, z, 0, 1.4);
+      state.pulse = true;
     };
     const sent = () => {
       burst.value = 1;
@@ -116,7 +118,7 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
       window.removeEventListener('pointerdown', click);
       window.removeEventListener('message-sent', sent);
     };
-  }, [state, film, calm, invalidate]);
+  }, [state, calm, invalidate]);
 
   // The camera moves first, then everything that depends on it, then the picture is drawn.
   useFrame(({ camera, size }, dt) => {
@@ -131,16 +133,45 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
       state.way = route(state.stops.map((s) => s.shot), aspect, state.stops.map((s) => s.top / size.height));
     }
 
-    const page = window.scrollY;
-    const gap = page - state.y;
+    const gap = window.scrollY - state.y;
 
-    // Too slow for sharp moving pictures? Then time stands still as soon as the camera has arrived and nothing else moves.
+    // Too slow for sharp moving pictures? Then the world stands still as soon as the camera has arrived, and only its lights go on.
     if (!calm && (state.age < 4.3 || state.jump || state.fade < 1 || Math.abs(gap) > size.height / 100)) now.stir = true;
     state.still = now.stir ? 0 : state.still + dt;
     state.rest = calm || (film.rests(state.place) && state.still > 0.25);
+    now.rest = state.rest && !calm && !now.quiet;
     if (now.stir || !state.rest) state.done = false;
     now.stir = false;
-    if (state.done && !calm) return;
+    state.time += Math.min(dt, 0.1);
+    surface.uTime.value = calm ? 40 : state.time;
+    surface.uRest.value = Number(now.rest);
+    board.detail(!film.slow || state.rest);
+    if (!state.done || calm) aim(cam, size.height, aspect, dt);
+    if (state.done && now.quiet) return;
+
+    // The visitor's light hangs above the point under the cursor.
+    state.point.lerp(state.mouse, ease(6, step));
+    state.glow += (state.hand - state.glow) * ease(4, step);
+    const { eye } = now;
+    const ground = eye.y > -1 ? 0 : FLOOR;
+    ray.set(state.point.x, state.point.y, 0.5).unproject(cam).sub(eye).normalize();
+    const reach = Math.min(ray.y < -0.02 ? (ground - eye.y) / ray.y : 60, 60);
+    const hand = surface.uHand.value.set(eye.x + ray.x * reach, ground + 3.4, eye.z + ray.z * reach, state.glow * 2.4);
+
+    const wave = surface.uWave.value;
+    if (state.pulse) wave.set(hand.x, hand.z, 0, 1.4);
+    state.pulse = false;
+    wave.z += step * 26;
+    wave.w *= calm ? 0 : Math.exp(-step * 1.1); // a wave that cannot run on would stay in the picture
+    burst.value *= Math.exp(-step * 0.5);
+    if (burst.value > 0.1 && now.quiet) now.stir = true;
+  }, -1);
+
+  /** Puts the camera where the page is. */
+  function aim(cam: PerspectiveCamera, height: number, aspect: number, dt: number) {
+    const step = Math.min(dt, 0.05);
+    const page = window.scrollY;
+    const gap = page - state.y;
     if (!state.rest) state.age += Math.min(dt, 0.1);
     now.age = state.age;
     now.open = calm ? 1 : 1 - (1 - Math.min(now.age / 3.4, 1)) ** 3;
@@ -185,7 +216,8 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
     if (view.later !== now.later) state.cut = true;
     now.view = view;
     now.later = view.later;
-    now.mouse.lerp(state.mouse, ease(3.5, step));
+    // Where the picture stands still between two flights, the camera does not follow the cursor either.
+    if (!film.slow) now.mouse.lerp(state.mouse, ease(3.5, step));
     const { x: mx, y: my } = now.mouse;
     const { inside, flight, eye } = view;
     state.place = flight > 0.1 ? -1 : Math.round(p);
@@ -221,45 +253,29 @@ function Director({ calm, slow, onStuck }: { calm: boolean; slow: boolean; onStu
     if (state.cut || state.rest) move.value.setScalar(0);
     last.copy(eye);
 
-    // The visitor's light hangs above the point under the cursor.
-    const ground = eye.y > -1 ? 0 : FLOOR;
-    ray.set(mx, my, 0.5).unproject(cam).sub(eye).normalize();
-    const reach = Math.min(ray.y < -0.02 ? (ground - eye.y) / ray.y : 60, 60);
-    surface.uHand.value.set(eye.x + ray.x * reach, ground + 3.4, eye.z + ray.z * reach, state.hand * 2.4);
-
-    const wave = surface.uWave.value;
-    wave.z += step * 26;
-    wave.w *= Math.exp(-step * 1.1);
-    burst.value *= Math.exp(-step * 0.5);
-    if (burst.value > 0.1) now.stir = true;
-
-    surface.uTime.value = calm ? 40 : now.age;
     surface.uOn.value = now.open;
     surface.uFocus.value = view.far * (1 - view.dim / 2);
     surface.uLens.value = view.lens;
     surface.uAir.value.set(...view.air);
     surface.uRig.value.set(now.focus.x + (1 - now.open) * -46 + mx * 5, now.focus.z + view.lamp);
-    film.shade.set(...view.shade);
-    film.foot.set(...view.foot);
-    film.head.set(...view.head);
-    film.fade.value = state.fade;
-    dim.value = view.dim;
-  }, -1);
+    picture.uShade.value.set(...view.shade);
+    picture.uFoot.value.set(...view.foot);
+    picture.uHead.value.set(...view.head);
+    picture.uFade.value = state.fade;
+    picture.uDim.value = view.dim;
+  }
 
   useFrame(({ gl, scene, camera }, dt) => {
-    if (state.done || !now.view) return;
+    if ((state.done && !now.rest) || !now.view) return;
     const best = panels.reduce((a, b) => (b.on > a.on ? b : a));
     surface.uPanelOn.value = best.on;
     surface.uPanelMap.value = best.map;
     surface.uPanel.value = best.back;
-    film.render(gl, scene, camera as PerspectiveCamera, dt, state.cut, state.place, state.rest);
+    film.render(gl, scene, camera as PerspectiveCamera, dt, state);
     state.done = state.rest;
     if (film.stuck) onStuck();
     // The hint in the opening promises a light that follows the cursor.
-    if (state.follows === film.rests(0)) {
-      state.follows = !state.follows;
-      document.documentElement.dataset.world = state.follows ? '' : 'still';
-    }
+    if (now.quiet) document.documentElement.dataset.world = 'still';
   }, 1);
   return null;
 }
@@ -313,7 +329,6 @@ export default function World({ slow, onReady, onFail, ...props }: Props) {
   const own = board && { board, calm };
   return (
     <Canvas flat linear dpr={1} frameloop={calm ? 'demand' : 'always'} gl={{ antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' }}>
-      <color attach="background" args={['#000']} />
       {own && (
         <>
           <Street>
@@ -323,13 +338,15 @@ export default function World({ slow, onReady, onFail, ...props }: Props) {
             <Pictures {...own} />
             <Shield {...own} />
             <Chips {...own} />
+            <Prints board={own.board} />
+            <Packets board={own.board} />
           </Street>
           <Tunnels />
           <Hall {...own} />
           <Mind {...own} />
           <Sparks board={own.board} />
           <Streaks calm={calm} />
-          <Director calm={calm} slow={slow} onStuck={() => setStuck(true)} />
+          <Director {...own} slow={slow} onStuck={() => setStuck(true)} />
         </>
       )}
     </Canvas>

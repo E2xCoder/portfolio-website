@@ -3,7 +3,6 @@ import {
   BufferGeometry,
   HalfFloatType,
   LinearMipmapLinearFilter,
-  MathUtils,
   Matrix4,
   Mesh,
   OrthographicCamera,
@@ -15,18 +14,38 @@ import {
   WebGLRenderTarget,
   type Material,
   type PerspectiveCamera,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import * as glsl from './shaders';
-import { surface } from './surface';
+import { add, now, screen, surface } from './surface';
 
 /** One triangle that covers the picture. */
 export const cover = new BufferGeometry();
 cover.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 
-export const dim = { value: 0 };
+/** Of the picture, in pixels. */
+export const size = { value: new Vector2(1, 1) };
+/** How the picture is finished: darkening behind text and how much of the picture is there (0 = black). For `uStill` and `uCoarse` see `shine` in the shaders. */
+export const picture = {
+  uStill: { value: null as Texture | null },
+  uShade: { value: new Vector4() },
+  uFoot: { value: new Vector2() },
+  uHead: { value: new Vector2() },
+  uDim: { value: 0 },
+  uFade: { value: 1 },
+  uCoarse: { value: 1 },
+};
 /** Drawn over the finished picture. */
 export const air = new Scene();
+
+/** Layers of the world. What glows and moves is there twice: as a part of the moving picture, and as light over a picture that stands still. */
+export const MOVING = 1;
+export const LIVE = 2;
+
+/** The same surface once more. It gives only the light that moves. */
+export const glowing = ({ uniforms, defines, vertexShader, fragmentShader, side }: ShaderMaterial, look?: object) =>
+  new ShaderMaterial({ uniforms: { ...uniforms, ...picture }, defines: { ...defines, LIVE: 1 }, vertexShader, fragmentShader, side, ...screen, ...look });
 
 const SUN = new Vector3(0, 0.035, -1).normalize();
 /** Fewer pixels of the picture for each pixel of the page would look soft. */
@@ -44,8 +63,8 @@ export class Film {
   private area = 0;
   private chosen = false;
   private place = 0;
-  /** For every view, and one for all flights: how much of the picture's width and height the scene fills, and the most it may fill for now. `still` = too much to be sharp and move. */
-  private sizes: Record<number, { scale: number; most: number; still?: boolean }> = {};
+  /** For every view, and one for all flights: how much of the picture's width and height the scene fills, and the most it may fill for now. `still` = too much to be sharp and move, `coarse` = then even its lights have fewer pixels. */
+  private sizes: Record<number, { scale: number; most: number; still?: boolean; coarse?: boolean }> = {};
   private size: (typeof this.sizes)[number] = { scale: 1, most: 1 };
   /** The same at this moment. It glides to the one of the view, so that the picture comes into focus instead of jumping. */
   private scale = 0;
@@ -68,11 +87,6 @@ export class Film {
   private bokeh = new ShaderMaterial({ uniforms: { uMap: { value: this.half.texture }, uTexel: { value: new Vector2() }, uSize: { value: 8 } }, vertexShader: glsl.screenVertex, fragmentShader: glsl.bokehFragment });
   private sun = new Vector3();
   private bloom = new ShaderMaterial({ uniforms: { uSoft: { value: this.soft.texture }, uTexel: { value: new Vector2() }, uSun: { value: this.sun } }, vertexShader: glsl.screenVertex, fragmentShader: glsl.bloomFragment });
-  shade = new Vector4();
-  foot = new Vector2();
-  head = new Vector2();
-  /** How much of the picture is there: 0 = black. */
-  fade = { value: 1 };
   private past = new Matrix4();
   private last = new Matrix4();
   private ray = new Vector4();
@@ -80,12 +94,20 @@ export class Film {
   private finish = new ShaderMaterial({
     uniforms: {
       uMap: { value: this.sharp.texture }, uSoft: { value: this.soft.texture }, uBloom: { value: this.haze.texture }, uTexel: { value: new Vector2() }, uPart: { value: this.part },
-      uTime: surface.uTime, uOn: surface.uOn, uLens: surface.uLens, uFocus: surface.uFocus, uDim: dim,
-      uShade: { value: this.shade }, uFoot: { value: this.foot }, uHead: { value: this.head }, uFade: this.fade,
-      uPast: { value: this.past }, uRay: { value: this.ray }, uMoving: this.moving,
+      ...surface, ...picture, uPast: { value: this.past }, uRay: { value: this.ray }, uMoving: this.moving,
     },
+    defines: { STEPS: 8 },
     vertexShader: glsl.screenVertex,
     fragmentShader: glsl.filmFragment,
+  });
+  /** The finished picture that stands still, and its lights if they are drawn apart from it. */
+  private kept = new WebGLRenderTarget(4, 4, { depthBuffer: false });
+  private lights = new WebGLRenderTarget(4, 4, { depthBuffer: false });
+  private copy = new ShaderMaterial({ uniforms: { uKept: { value: this.kept.texture }, uLights: { value: this.lights.texture }, uCoarse: picture.uCoarse, uTime: surface.uTime }, vertexShader: glsl.screenVertex, fragmentShader: glsl.copyFragment });
+  private camera = { value: new Matrix4() };
+  private touch = new ShaderMaterial({
+    uniforms: { ...surface, uStill: picture.uStill, uKept: { value: this.kept.texture }, uRay: { value: this.ray }, uGlow: surface.uAsk, uCamera: this.camera },
+    vertexShader: glsl.screenVertex, fragmentShader: glsl.touchFragment, ...add, depthTest: false,
   });
 
   /** Not even the smallest picture moves smoothly. */
@@ -94,8 +116,9 @@ export class Film {
   /** `slow` = there is no graphics chip, or it is too weak for a sharp moving picture. */
   constructor(public slow: boolean) {
     this.quad.frustumCulled = false;
+    if (slow) this.finish.defines.STEPS = 4;
     this.flat.add(this.quad);
-    for (const m of [this.shrink, this.bokeh, this.bloom, this.finish]) m.depthTest = m.depthWrite = false;
+    for (const m of [this.shrink, this.bokeh, this.bloom, this.finish, this.copy]) m.depthTest = m.depthWrite = false;
   }
 
   /** This view has fewer pixels while it moves, and is drawn once more with all of them as soon as nothing moves. */
@@ -118,19 +141,20 @@ export class Film {
     const ratio = rest ? this.full : this.ratio;
     if (gl.getPixelRatio() !== ratio) gl.setPixelRatio(ratio);
     const { width: w, height: h } = gl.domElement;
+    size.value.set(w, h);
     if (this.sharp.width !== w || this.sharp.height !== h) {
       const x = Math.round(w * 0.4), y = Math.round(h * 0.4);
-      this.sharp.samples = rest && w * h < 4e6 ? 4 : 2;
+      this.sharp.samples = rest ? (w * h < 4e6 ? 4 : 2) : this.slow ? 0 : 2;
       this.sharp.setSize(w, h);
       this.half.setSize(x, y);
       this.soft.setSize(x, y);
       this.haze.setSize(x >> 1, y >> 1);
+      if (now.rest) this.kept.setSize(w, h);
       for (const m of [this.shrink, this.bokeh, this.bloom]) m.uniforms.uTexel.value.set(1 / x, 1 / y);
       this.bokeh.uniforms.uSize.value = y * 0.021;
     }
 
-    const { scale: start, most } = this.sizes[place - 1] ?? { scale: place < 0 && !this.slow ? 0.8 : 1, most: 1 };
-    this.size = this.sizes[place] ??= { scale: start, most };
+    this.size = this.sizes[place] ??= { scale: this.sizes[place - 1]?.scale ?? (place < 0 && !this.slow ? 0.8 : 1), most: 1 };
     const way = this.size.scale - this.scale;
     this.scale = this.scale && Math.abs(way) > 0.004 ? this.scale + way * (1 - Math.exp((way < 0 ? -20 : -5) * dt)) : this.size.scale;
     const scale = rest ? 1 : this.scale;
@@ -158,7 +182,9 @@ export class Film {
     const cost = this.middle(ms, 7);
     if (!cost) return;
     size.most = Math.min(1, size.most * 1.005);
-    if (this.place >= 0 && size.scale === 1 && ((cost < (this.chosen ? 7.5 : 10.5) && this.ratio < this.full) || (cost > 13.5 && !this.chosen && this.ratio > LEAST))) {
+    // Later the picture itself grows only if no view so far has needed less, because a larger one costs more in all of them.
+    const room = this.chosen ? cost < 7.5 && Object.values(this.sizes).every((s) => s.scale === 1) : cost < 10.5;
+    if (this.place >= 0 && size.scale === 1 && ((room && this.ratio < this.full) || (cost > 13.5 && !this.chosen && this.ratio > LEAST))) {
       this.ratio = Math.max(LEAST, this.ratio * Math.sqrt(11.5 / cost));
       return;
     }
@@ -173,7 +199,8 @@ export class Film {
       this.sharp.dispose();
       this.sharp.samples = 4;
     }
-    if (this.chosen && this.ratio * size.scale < SOFT * this.full) size.still = true;
+    // A view starts with the size of the one before it. Only when it cannot grow from there is it too much.
+    if (this.chosen && cost > 10.5 && this.ratio * size.scale < SOFT * this.full) size.still = true;
   }
 
   /** Without the chip's clock (Safari) only a low frame rate tells. If half the pixels do not raise it, the browser holds it down: go back. */
@@ -226,9 +253,21 @@ export class Film {
     gl.render(this.flat, this.eye);
   }
 
-  /** `cut` = the camera jumped, so there is no movement to blur. `place` = number of the view, -1 in flight. `rest` = nothing moves, so this picture has all pixels. */
-  render(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, dt: number, cut: boolean, place: number, rest: boolean) {
+  /** The processor draws lights over a picture that stands still. If that is slow they get a quarter of the pixels, and below 14 frames per second they would only stutter. */
+  private follow(dt: number) {
+    const time = this.middle(dt, 15);
+    if (!time || time < 0.04) return;
+    if (!this.size.coarse) this.size.coarse = true;
+    else if (time > 0.07) now.quiet = now.stir = true;
+  }
+
+  /**
+   * `cut` = the camera jumped, so there is no movement to blur. `place` = number of the view, -1 in flight.
+   * `rest` = nothing moves, so this picture has all pixels. `done` = it is there already.
+   */
+  render(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, dt: number, { cut, place, rest, done }: { cut: boolean; place: number; rest: boolean; done: boolean }) {
     this.fit(gl, dt, place, rest);
+    picture.uStill.value = this.sharp.texture;
 
     // Where every point was one frame ago.
     const p = camera.projectionMatrix.elements;
@@ -243,16 +282,58 @@ export class Film {
     this.sun.set(((p[0] * x + p[8] * z) / -z) * 0.5 + 0.5, ((p[5] * y + p[9] * z) / -z) * 0.5 + 0.5, z < -0.3 ? surface.uAir.value.y : 0);
 
     const draw = () => {
+      camera.layers.set(0);
+      if (!now.rest) camera.layers.enable(MOVING);
       gl.setRenderTarget(this.sharp);
       gl.render(scene, camera);
+      camera.layers.set(0);
       this.pass(gl, this.shrink, this.half);
       this.pass(gl, this.bokeh, this.soft);
       this.pass(gl, this.bloom, this.haze);
-      this.pass(gl, this.finish, null);
+      this.pass(gl, this.finish, now.rest ? this.kept : null);
+      if (now.rest) return;
       gl.autoClear = false;
       gl.render(air, camera);
       gl.autoClear = true;
     };
+    if (now.rest) {
+      const moving = [surface.uHand.value, surface.uWave.value, surface.uAsk.value];
+      if (done) this.follow(dt);
+      else {
+        // What stays in the picture must not hold a light that moves on.
+        const on = moving.map((light) => light.w);
+        for (const light of moving) light.w = 0;
+        draw();
+        moving.forEach((light, i) => (light.w = on[i]));
+      }
+      this.camera.value = camera.matrixWorld;
+      const { coarse } = this.size;
+      picture.uCoarse.value = coarse ? 2 : 1;
+      const light = () => {
+        camera.layers.set(LIVE);
+        gl.render(scene, camera);
+        camera.layers.set(0);
+        gl.render(air, camera);
+      };
+      if (coarse) {
+        size.value.multiplyScalar(0.5).ceil();
+        this.lights.setSize(size.value.x, size.value.y);
+        gl.setRenderTarget(this.lights);
+        const alpha = gl.getClearAlpha();
+        gl.setClearAlpha(0);
+        gl.clear();
+        gl.setClearAlpha(alpha);
+        gl.autoClear = false;
+        light();
+        gl.autoClear = true;
+      }
+      this.pass(gl, this.copy, null);
+      gl.autoClear = false;
+      if (moving.some((light) => light.w > 0.02)) this.pass(gl, this.touch, null);
+      if (!coarse) light();
+      gl.autoClear = true;
+      return;
+    }
     if (this.timer && !rest) return this.measure(gl, this.timer, draw);
     draw();
     if (rest) return;

@@ -87,21 +87,21 @@ const SOFT: Shot['air'] = [0.007, 0.22, 0];
 
 export const SHOTS: Record<string, Shot> = {
   home: {
-    eye: [0, 1.35, -17], at: [0, 3.1, 0], open: 42, place: [0.5, 0.45], lens: 0.7, travel: [0, 1.5], shade: [0, 0, 0.9, 0], foot: [0.47, 0.14], air: [0.011, 1, 1],
-    tall: { eye: [0, 1.9, -23], at: [0, 3.2, 0], open: 64, wide: 18, high: 8, place: [0.5, 0.58], shade: [0, 0, 0.95, 0], lens: 0.08, air: [0.001, 0.6, 0.85], back: true },
+    eye: [0, 1.35, -17], at: [0, 3.1, 0], open: 42, place: [0.5, 0.45], lens: 0.05, travel: [0, 1.5], shade: [0, 0, 0.9, 0], foot: [0.42, 0.1], air: [0.007, 1, 1],
+    tall: { eye: [0, 1.9, -23], at: [0, 3.2, 0], open: 64, wide: 18, high: 8, place: [0.5, 0.58], shade: [0, 0, 0.95, 0], air: [0.001, 0.6, 0.85], back: true },
   },
   education: {
-    eye: [-0.9, 1.85, 17.2], at: [2.35, 1.95, 24.4], open: 46, place: [0.67, 0.5], lens: 0.6, travel: [0, 1.6], shade: [0.96, 0, 0, 0], air: [0.01, 0.7, 0.5],
+    eye: [-0.9, 1.85, 17.2], at: [2.35, 1.95, 24.4], open: 46, place: [0.67, 0.5], lens: 0.1, travel: [0, 1.6], shade: [0.96, 0, 0, 0], air: [0.006, 0.7, 0.5],
     via: [[0, 1.8, -5], [0, 1.9, 0], [0.5, 1.7, 5], [-0.6, 1.8, 10]], rush: 22,
     tall: { eye: [0.6, 2, 17], at: [2.35, 1.8, 24.4], wide: 4.6, high: 4.2, place: [0.5, 0.52], shade: [0, 0, 0.95, 0] },
   },
   security: {
-    eye: [-3.4, 1.7, 36], at: [-4.4, 3, 50], open: 48, place: [0.5, 0.52], lens: 0.4, travel: [0, 1.5], shade: [0.95, 0, 0, 0], air: [0.012, 0.3, 0.4],
+    eye: [-3.4, 1.7, 36], at: [-4.4, 3, 50], open: 48, place: [0.5, 0.52], lens: 0.06, travel: [0, 1.5], shade: [0.95, 0, 0, 0], air: [0.007, 0.3, 0.4],
     via: [[-1.5, 2, 28.4], [-2.3, 1.6, 32]], rush: 16,
-    tall: { eye: [0, 1.8, 33.5], at: [0, 4.6, 50], wide: 11, high: 7.4, place: [0.5, 0.52], lens: 0.2, shade: [0, 0, 0.95, 0], via: [[-0.7, 1.9, 27.5], [0.2, 1.7, 30.4]] },
+    tall: { eye: [0, 1.8, 33.5], at: [0, 4.6, 50], wide: 11, high: 7.4, place: [0.5, 0.52], shade: [0, 0, 0.95, 0], via: [[-0.7, 1.9, 27.5], [0.2, 1.7, 30.4]] },
   },
   cloud: {
-    eye: [0.7, FLOOR + 2, 86.5], at: [0.2, FLOOR + 2.1, 104], open: 50, place: [0.36, 0.5], lens: 0.28, travel: [0, 3], shade: [0, 0.95, 0, 0],
+    eye: [0.7, FLOOR + 2, 86.5], at: [0.2, FLOOR + 2.1, 104], open: 50, place: [0.36, 0.5], lens: 0.12, travel: [0, 3], shade: [0, 0.95, 0, 0],
     via: [[-1.6, 2.2, 42.5], [-0.3, 3.6, 48], [0, 6, 52.6], [0, 7, 56.6], [0, 6.1, 59.8], [0, 3.8, 62.1], ...through(down)], rush: 34,
     tall: { eye: [0.2, FLOOR + 2.1, 85], at: [0, FLOOR + 2.1, 104], wide: 10, high: 7, place: [0.5, 0.56], shade: [0, 0, 0.95, 0] },
   },
@@ -111,7 +111,7 @@ export const SHOTS: Record<string, Shot> = {
     tall: { wide: 15.4, high: 7.4, place: [0.5, 0.52], shade: [0, 0, 0.95, 0] },
   },
   show1: {
-    at: [5.2, 2.7, 102], turn: -16, rise: 8, wide: 15.5, place: [0.69, 0.5], lens: 1.8, travel: [0, 0.8], shade: [0.93, 0, 0, 0], air: SOFT,
+    at: [5.2, 2.7, 102], turn: -16, rise: 8, wide: 15.5, place: [0.69, 0.5], lens: 0.4, travel: [0, 0.8], shade: [0.93, 0, 0, 0], air: SOFT,
     // Through the drawing and all layers of the network, then up through the second tunnel.
     via: [
       ...MIND.layers.map(([x, n]): Place => [x, MIND.height, n]), [MIND.mouth[0], MIND.height, MIND.mouth[1] - 3], [MIND.mouth[0], MIND.height, MIND.mouth[1] + 2.8],
@@ -121,28 +121,28 @@ export const SHOTS: Record<string, Shot> = {
     tall: { wide: 9.4, high: 6.6, turn: -5, rise: 11, place: [0.5, 0.52], shade: [0, 0, 0.92, 0] },
   },
   show2: {
-    at: [-5.2, 2.7, 117], turn: 16, rise: 8, wide: 15.5, place: [0.31, 0.5], lens: 1.8, travel: [0, 0.8], shade: [0, 0.93, 0, 0], air: SOFT,
+    at: [-5.2, 2.7, 117], turn: 16, rise: 8, wide: 15.5, place: [0.31, 0.5], lens: 0.4, travel: [0, 0.8], shade: [0, 0.93, 0, 0], air: SOFT,
     via: [[-1.6, 1.8]], rush: 26, follow: 0.6,
     tall: { wide: 9.4, high: 6.6, turn: 5, rise: 11, place: [0.5, 0.52], shade: [0, 0, 0.92, 0], via: [[-1, 4.2]] },
   },
   show3: {
-    at: [5.2, 2.7, 132], turn: -16, rise: 8, wide: 15.5, place: [0.69, 0.5], lens: 1.8, travel: [0, 0.8], shade: [0.93, 0, 0, 0], air: SOFT,
+    at: [5.2, 2.7, 132], turn: -16, rise: 8, wide: 15.5, place: [0.69, 0.5], lens: 0.4, travel: [0, 0.8], shade: [0.93, 0, 0, 0], air: SOFT,
     via: [[-0.8, 1.8]], rush: 26, follow: 0.6,
     tall: { wide: 9.4, high: 6.6, turn: -5, rise: 11, place: [0.5, 0.52], shade: [0, 0, 0.92, 0], via: [[-0.6, 4.2]] },
   },
-  more: { at: [0, 0, 146], turn: 8, rise: 34, wide: 26, place: [0.5, 0.56], lens: 2.4, travel: [0, 2], shade: [0, 0, 0, 0], dim: 0.84, follow: 0, tall: { wide: 14 } },
+  more: { at: [0, 0, 146], turn: 8, rise: 34, wide: 26, place: [0.5, 0.56], lens: 1.2, travel: [0, 2], shade: [0, 0, 0, 0], dim: 0.84, follow: 0, tall: { wide: 14 } },
   skills: {
-    at: [0, 0, 152], turn: -9, rise: 54, wide: 27, place: [0.5, 0.56], lens: 0.9, travel: [0, 1.5], shade: [0.35, 0, 0, 0.9], follow: 0,
+    at: [0, 0, 152], turn: -9, rise: 54, wide: 27, place: [0.5, 0.56], lens: 0.3, travel: [0, 1.5], shade: [0.35, 0, 0, 0.9], follow: 0,
     tall: { wide: 9.8, rise: 60, turn: -5, place: [0.48, 0.58], travel: [0, 8], shade: [0, 0, 0, 1] },
   },
   certificates: {
-    eye: [-1.7, 1.75, 171.5], at: [0.9, 1.9, 177.9], open: 46, place: [0.5, 0.5], lens: 0.6, travel: [0, 12.9], stops: 4, shade: [0.8, 0, 0, 0], air: [0.008, 0.18, 0],
+    eye: [-1.7, 1.75, 171.5], at: [0.9, 1.9, 177.9], open: 46, place: [0.5, 0.5], lens: 0.1, travel: [0, 12.9], stops: 4, shade: [0.8, 0, 0, 0], air: [0.008, 0.18, 0],
     // Down from the bird's eye view, low over the skills and into the street.
     via: [[-1.5, 9, 145], [-0.4, 3, 154], [0, 1.7, 160]], rush: 26,
     tall: { eye: [-1.3, 1.9, 171.8], at: [2.45, 2, 176.3], wide: 3.5, high: 3, place: [0.5, 0.5], shade: [0, 0, 0.95, 0] },
   },
   contact: {
-    eye: [-3, 5.4, 190], at: [0, 0, 202], open: 42, place: [0.5, 0.86], lens: 0.8, travel: [0, 1], shade: [0, 0, 0.95, 0], foot: [0.2, 0.06], air: [0.007, 0, 0],
+    eye: [-3, 5.4, 190], at: [0, 0, 202], open: 42, place: [0.5, 0.86], lens: 0.2, travel: [0, 1], shade: [0, 0, 0.95, 0], foot: [0.2, 0.06], air: [0.007, 0, 0],
     via: [[-1.6, 1.9, 184]], rush: 14, follow: 0.5,
     tall: { open: 58, place: [0.5, 0.9], foot: [0.24, 0.09] },
   },

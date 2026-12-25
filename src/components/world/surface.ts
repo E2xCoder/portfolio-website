@@ -1,4 +1,4 @@
-import { CustomBlending, Matrix4, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, Vector2, Vector3, Vector4, ZeroFactor, type IUniform, type Texture } from 'three';
+import { CustomBlending, Matrix4, OneFactor, OneMinusDstColorFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, Vector2, Vector3, Vector4, ZeroFactor, type IUniform, type Texture } from 'three';
 import type { View } from './path';
 
 export const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
@@ -9,6 +9,7 @@ export const surface = {
   uOn: { value: 0 },
   uLens: { value: 1 },
   uFocus: { value: 20 },
+  uRest: { value: 0 },
   uRig: { value: new Vector2() },
   uAir: { value: new Vector3() },
   uHand: { value: new Vector4(0, 4, 0, 0) },
@@ -29,6 +30,11 @@ export const add = { ...keepBlur, blendSrc: OneFactor, blendDst: OneFactor } as 
 /** Adds its own light and lets a part of what lies behind through. */
 export const glass = { ...keepBlur, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor } as const;
 
+/** Light over a finished picture. It never gets brighter than white. */
+export const screen = { ...keepBlur, blendSrc: OneMinusDstColorFactor, blendDst: OneFactor, depthTest: false } as const;
+/** The same with dark glass, which alpha counts. */
+export const pane = { ...glass, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor, depthTest: false } as const;
+
 /** The camera in this frame. The Director writes it before anything else runs. */
 export const now = {
   view: undefined as View | undefined,
@@ -42,6 +48,10 @@ export const now = {
   later: false,
   /** Something moves or has changed. Whatever moves sets it in every frame, and the Director takes it back. */
   stir: true,
+  /** The picture stands still, only its lights go on. */
+  rest: false,
+  /** The processor is too slow even for that. */
+  quiet: false,
 };
 
 /** Bright pictures that the board mirrors. The strongest one wins. */

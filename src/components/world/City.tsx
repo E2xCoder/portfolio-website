@@ -25,7 +25,7 @@ import {
 import { certificates, projects, skills } from '@/lib/content';
 import { ATTACK, clock, live } from '@/lib/live';
 import type { Board } from './board';
-import { cover } from './film';
+import { cover, glowing, LIVE } from './film';
 import { upright, type View } from './path';
 import * as glsl from './shaders';
 import { add, ease, now, over, panels, surface, uniforms } from './surface';
@@ -40,25 +40,25 @@ const touch = (g: BufferGeometry) => {
 /* ------------------------------------------------------------------ the board */
 
 export function City({ board }: Props) {
-  const m = useMemo(
-    () => ({
-      part: new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment }),
+  const m = useMemo(() => {
+    const part = new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment });
+    return {
+      part,
+      light: glowing(part),
       trace: new ShaderMaterial({ uniforms, vertexShader: glsl.traceVertex, fragmentShader: glsl.traceFragment }),
       board: new ShaderMaterial({ uniforms, vertexShader: glsl.boardVertex, fragmentShader: glsl.boardFragment }),
       sky: new ShaderMaterial({ uniforms, vertexShader: glsl.skyVertex, fragmentShader: glsl.skyFragment, depthWrite: false }),
       via: new ShaderMaterial({ uniforms, vertexShader: glsl.viaVertex, fragmentShader: glsl.viaFragment, ...over }),
-      glow: new ShaderMaterial({ uniforms, vertexShader: glsl.glowVertex, fragmentShader: glsl.glowFragment, ...add }),
-    }),
-    [],
-  );
+    };
+  }, []);
   return (
     <>
       {board.parts.map((g, i) => <mesh key={i} geometry={g} material={m.part} />)}
+      {board.lights.map((g, i) => <mesh key={i} layers={LIVE} geometry={g} material={m.light} />)}
       {board.lines.map((g, i) => <mesh key={i} geometry={g} material={m.trace} renderOrder={1} />)}
       <mesh geometry={board.ground} material={m.board} renderOrder={2} frustumCulled={false} />
       <mesh geometry={cover} material={m.sky} renderOrder={3} frustumCulled={false} />
       {board.vias.map((g, i) => <mesh key={i} geometry={g} material={m.via} renderOrder={3} />)}
-      {board.glows.map((g, i) => <mesh key={i} geometry={g} material={m.glow} renderOrder={5} />)}
     </>
   );
 }
@@ -71,7 +71,7 @@ const GATE = 2.2;
 /** Eight letters that turn into place at the start and turn aside when the visitor flies between them. */
 export function Letters({ board, calm }: Props) {
   const gl = useThree((s) => s.gl);
-  const { items, shapes, material, panel, group } = useMemo(() => {
+  const { items, shapes, material, light, panel, group } = useMemo(() => {
     const kinds = [...new Set(board.plan.letters.map(([part]) => part))];
     const rows = new Map(kinds.map((kind) => [kind, new Float32Array(board.plan.letters.filter(([part]) => part === kind).length * 6)]));
     const used = new Map(kinds.map((kind) => [kind, 0]));
@@ -99,13 +99,8 @@ export function Letters({ board, calm }: Props) {
     gl.setRenderTarget(before);
 
     const back = new Matrix4().makeTranslation(0, 3.65, 0.68).multiply(new Matrix4().makeScale(7.3, 3.65, 1)).invert();
-    return {
-      items,
-      shapes,
-      panel: { back, map: target.texture, on: 0 },
-      group: new Group(),
-      material: new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment }),
-    };
+    const material = new ShaderMaterial({ uniforms, defines: { NAME: 1 }, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment });
+    return { items, shapes, panel: { back, map: target.texture, on: 0 }, group: new Group(), material, light: glowing(material) };
   }, [board, gl]);
 
   useEffect(() => {
@@ -115,7 +110,7 @@ export function Letters({ board, calm }: Props) {
 
   useFrame(() => {
     const { view } = now;
-    group.visible = !now.later && now.eye.y > -1;
+    group.visible = !now.later && now.eye.y > -1 && now.eye.z > -4;
     if (!view || !group.visible) return;
     const go = view.from !== 'home' ? 1 : view.t;
     for (const { row, at, x, aside, column, order } of items) {
@@ -133,6 +128,7 @@ export function Letters({ board, calm }: Props) {
   return (
     <primitive object={group}>
       {shapes.map((g, i) => <mesh key={i} geometry={g} material={material} frustumCulled={false} />)}
+      {shapes.map((g, i) => <mesh key={i} layers={LIVE} geometry={g} material={light} frustumCulled={false} />)}
     </primitive>
   );
 }
@@ -141,10 +137,12 @@ export function Letters({ board, calm }: Props) {
 
 /** It hangs in the air over its steps and turns a little, also after the visitor's hand. */
 export function Hat({ board, calm }: Props) {
-  const { row, shape, material } = useMemo(() => {
+  const { row, shape, material, lamps, light } = useMemo(() => {
     const [x, n, height] = board.plan.hat;
     const row = new Float32Array([x, height, -n, 0, 1, 2]);
-    return { row, shape: board.many('hat', row), material: new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment }) };
+    const shape = board.many('hat', row);
+    const material = new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment });
+    return { row, shape, material, lamps: board.lamps('hat', shape), light: glowing(material) };
   }, [board]);
 
   useFrame(() => {
@@ -155,7 +153,12 @@ export function Hat({ board, calm }: Props) {
     row[5] = 2.6 + (calm ? 0 : Math.sin(now.age * 1.7) * 0.4);
     touch(shape);
   });
-  return <mesh geometry={shape} material={material} frustumCulled={false} />;
+  return (
+    <>
+      <mesh geometry={shape} material={material} frustumCulled={false} />
+      <mesh layers={LIVE} geometry={lamps} material={light} frustumCulled={false} />
+    </>
+  );
 }
 
 /* ------------------------------------------------------------------ pictures: certificates on the cards, projects on the displays */
@@ -220,7 +223,7 @@ export const HITS = [[8, 17], [-4, 13], [24, 13], [12, 28], [32, 8], [15, 15]].m
 });
 
 export function Shield({ calm }: Props) {
-  const { geometry, material, hits, guard } = useMemo(() => {
+  const { geometry, material, light, hits, dead, guard } = useMemo(() => {
     const geometry = new IcosahedronGeometry(DOME[2], 11);
     const { array, count } = geometry.attributes.position;
     const hash = (i: number) => {
@@ -229,24 +232,41 @@ export function Shield({ calm }: Props) {
     };
     const corner = new Float32Array(count * 3);
     const cells = new Float32Array(count * 3);
+    const middle = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const first = i - (i % 3);
       corner[i * 3 + (i % 3)] = 1;
       cells.set([hash(first), hash(first + 1), hash(first + 2)], i * 3);
+      for (let k = 0; k < 3; k++) middle[i * 3 + k] = (array[first * 3 + k] + array[first * 3 + 3 + k] + array[first * 3 + 6 + k]) / 3 - (k === 2 ? DOME[1] : 0);
     }
     geometry.setAttribute('corner', new BufferAttribute(corner, 3));
     geometry.setAttribute('cells', new BufferAttribute(cells, 3));
+    geometry.setAttribute('middle', new BufferAttribute(middle, 3));
     geometry.translate(DOME[0], 0, -DOME[1]);
     const hits = HITS.map((p) => new Vector4(p.x, p.y, p.z, 0));
+    const dead = Array.from({ length: 12 }, () => new Vector3());
     const guard = { value: 0 };
-    const own = { uDome: { value: new Vector3(...DOME) }, uHit: { value: hits }, uGuard: guard };
-    return { geometry, hits, guard, material: new ShaderMaterial({ uniforms: { ...uniforms, ...own }, vertexShader: glsl.shieldVertex, fragmentShader: glsl.shieldFragment, side: DoubleSide, ...add }) };
+    const own = { uDome: { value: new Vector3(...DOME) }, uHit: { value: hits }, uDead: { value: dead }, uGuard: guard };
+    const material = new ShaderMaterial({ uniforms: { ...uniforms, ...own }, vertexShader: glsl.shieldVertex, fragmentShader: glsl.shieldFragment, side: DoubleSide, ...add });
+    return { geometry, hits, dead, guard, material, light: glowing(material) };
   }, []);
 
   useFrame(() => {
+    // The packets of the avenue, counted as in Lights.tsx.
+    let n = 0;
+    for (let i = 0; i < 12; i++) {
+      const seed = (i * 5 + 3) / 64;
+      const gap = 11 + seed * 7;
+      const run = surface.uTime.value * (7.5 + seed * 2) + seed * 700;
+      const id = Math.floor(run / gap);
+      const x = (i - 5.5) * 1.25;
+      if ((id * 7 + (i * 5 + 3) * 11) % 17 < 4 && run - id * gap < 10) dead[n++].set(x, Math.sqrt(DOME[2] ** 2 - x * x) - DOME[1], run - id * gap);
+    }
+    if (n < 12) dead[n].z = -1;
+
     if (!live.attack) return;
     const t = calm ? 20 : clock() - live.attack;
-    if (t < 5.5) now.stir = true;
+    if (now.quiet && t < 5.5) now.stir = true;
     hits.forEach((hit, i) => {
       const age = t - i * ATTACK.gap - ATTACK.flight;
       hit.w = age < 6 ? age : 0;
@@ -254,7 +274,12 @@ export function Shield({ calm }: Props) {
     const done = t - ATTACK.tries * ATTACK.gap - ATTACK.flight + 0.35;
     guard.value = done > 0 ? smoothstep(done, 0, 0.25) * (0.3 + 0.7 * Math.exp(-done * 1.1)) * (1 - smoothstep(done, 6, 9)) : 0;
   });
-  return <mesh geometry={geometry} material={material} renderOrder={7} />;
+  return (
+    <>
+      <mesh geometry={geometry} material={material} renderOrder={7} />
+      <mesh layers={LIVE} geometry={geometry} material={light} />
+    </>
+  );
 }
 
 /* ------------------------------------------------------------------ skill chips */
@@ -293,7 +318,7 @@ function names(done: () => void) {
 export function Chips({ board }: Props) {
   const invalidate = useThree((s) => s.invalidate);
   const tall = useThree(({ size }) => upright(size.width / size.height));
-  const { rows, heat, chip, chipMaterial, plate, shadow, label } = useMemo(() => {
+  const { rows, heat, chip, chipMaterial, plate, shadow, label, light } = useMemo(() => {
     const count = skills.length;
     const rows = new Float32Array(count * 6);
     const tags = new Float32Array(count * 4);
@@ -308,6 +333,7 @@ export function Chips({ board }: Props) {
     const more = { uMap: { value: names(invalidate) }, uRows: { value: count }, uHeat: heat };
     const flat = (uShadow: number) =>
       new ShaderMaterial({ uniforms: { ...uniforms, ...more, uShadow: { value: uShadow } }, defines: { COUNT: count, LIFT }, vertexShader: glsl.labelVertex, fragmentShader: glsl.labelFragment, ...over });
+    const label = flat(0);
     return {
       rows,
       heat,
@@ -315,7 +341,8 @@ export function Chips({ board }: Props) {
       chipMaterial: new ShaderMaterial({ uniforms, vertexShader: glsl.partVertex, fragmentShader: glsl.partFragment }),
       plate: board.squares('at', new InstancedBufferAttribute(tags, 4)),
       shadow: flat(1),
-      label: flat(0),
+      label,
+      light: glowing(label),
     };
   }, [board, tall, invalidate]);
 
@@ -325,7 +352,7 @@ export function Chips({ board }: Props) {
     for (let i = 0; i < skills.length; i++) {
       const hot = hand.w > 0.1 && Math.abs(hand.x - rows[i * 6]) < 1.7 && Math.abs(hand.z - rows[i * 6 + 2]) < 1.35;
       heat.value[i] = lerp(heat.value[i], hot ? 1 : 0, ease(hot ? 16 : 5, dt));
-      rows[i * 6 + 1] = heat.value[i] * LIFT;
+      rows[i * 6 + 1] = now.rest ? 0 : heat.value[i] * LIFT;
     }
     touch(chip);
   });
@@ -335,6 +362,7 @@ export function Chips({ board }: Props) {
       <mesh geometry={plate} material={shadow} renderOrder={4} frustumCulled={false} />
       <mesh geometry={chip} material={chipMaterial} frustumCulled={false} />
       <mesh geometry={plate} material={label} renderOrder={6} frustumCulled={false} />
+      <mesh layers={LIVE} geometry={plate} material={light} frustumCulled={false} />
     </>
   );
 }
