@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { contactLimits } from '@/lib/content';
 
 const empty = { name: '', email: '', message: '' };
 const field =
@@ -39,16 +40,16 @@ export default function Contact() {
       <div className="grid gap-7 sm:grid-cols-2">
         <label>
           Name
-          <input type="text" name="name" autoComplete="name" required value={form.name} onChange={change} className={field} />
+          <input type="text" name="name" autoComplete="name" required maxLength={contactLimits.name} value={form.name} onChange={change} className={field} />
         </label>
         <label>
           Email
-          <input type="email" name="email" autoComplete="email" required value={form.email} onChange={change} className={field} />
+          <input type="email" name="email" autoComplete="email" required maxLength={contactLimits.email} value={form.email} onChange={change} className={field} />
         </label>
       </div>
       <label>
         Message
-        <textarea name="message" required rows={3} value={form.message} onChange={change} className={`${field} resize-y`} />
+        <textarea name="message" required maxLength={contactLimits.message} rows={3} value={form.message} onChange={change} className={`${field} resize-y`} />
       </label>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <button type="submit" disabled={status === 'sending'} className="btn disabled:cursor-wait disabled:opacity-70">

@@ -113,3 +113,6 @@ export const skills = [
   'Next.js', 'Prisma', 'MySQL', 'Vercel',
   'Ollama', 'Tableau', 'RStudio', 'Unreal Engine 5',
 ];
+
+/** The most characters the contact form takes. The server refuses anything longer. */
+export const contactLimits = { name: 100, email: 254, message: 10000 };

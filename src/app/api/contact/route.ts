@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { contactLimits } from '@/lib/content';
+
+const fits = (text: unknown, limit: number) => typeof text === 'string' && text.length <= limit;
+
+// What a visitor types goes into the mail as plain text, never as HTML
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 export async function POST(request: Request) {
   try {
@@ -8,6 +14,11 @@ export async function POST(request: Request) {
     // Basic validation
     if (!name || !email || !message) {
       return NextResponse.json({ error: 'All fields are required.' }, { status: 400 });
+    }
+
+    // Has to come before the email check, which takes minutes on a very long address
+    if (!fits(name, contactLimits.name) || !fits(email, contactLimits.email) || !fits(message, contactLimits.message)) {
+      return NextResponse.json({ error: 'One of the fields is too long.' }, { status: 400 });
     }
 
     // Email validation
@@ -56,11 +67,11 @@ export async function POST(request: Request) {
             New Contact Form Submission
           </h2>
           <div style="margin: 20px 0;">
-            <p><strong>Name:</strong> ${name}</p>
-            <p><strong>Email:</strong> <a href="mailto:${email}" style="color: #007bff;">${email}</a></p>
+            <p><strong>Name:</strong> ${escapeHtml(name)}</p>
+            <p><strong>Email:</strong> <a href="mailto:${escapeHtml(email)}" style="color: #007bff;">${escapeHtml(email)}</a></p>
             <p><strong>Message:</strong></p>
             <div style="background-color: #f8f9fa; padding: 15px; border-left: 4px solid #007bff; margin: 10px 0;">
-              ${message.replace(/\n/g, '<br>')}
+              ${escapeHtml(message).replace(/\n/g, '<br>')}
             </div>
           </div>
           <hr style="margin: 30px 0; border: none; border-top: 1px solid #eee;">
