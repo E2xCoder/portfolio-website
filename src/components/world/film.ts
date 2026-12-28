@@ -17,6 +17,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { RECORD } from './reel';
 import * as glsl from './shaders';
 import { add, now, screen, surface } from './surface';
 
@@ -35,6 +36,7 @@ export const picture = {
   uDim: { value: 0 },
   uFade: { value: 1 },
   uCoarse: { value: 1 },
+  uCrop: { value: new Vector4(0, 0, 1, 1) },
 };
 /** Drawn over the finished picture. */
 export const air = new Scene();
@@ -55,7 +57,7 @@ const FEW = 0.3;
 /** With a smaller part of the screen's pixels than this, a picture that stands still looks blurred. */
 const SOFT = 0.65;
 
-/** Scene, then lens blur, then light that spills over, then motion blur and film. */
+/** Scene, then lens blur, then light that spills over, then film. */
 export class Film {
   /** Pixels of the picture for each pixel of the page, across. Chosen in the first view, because new textures hold up the picture for a moment. */
   private ratio = 0;
@@ -87,16 +89,13 @@ export class Film {
   private bokeh = new ShaderMaterial({ uniforms: { uMap: { value: this.half.texture }, uTexel: { value: new Vector2() }, uSize: { value: 8 } }, vertexShader: glsl.screenVertex, fragmentShader: glsl.bokehFragment });
   private sun = new Vector3();
   private bloom = new ShaderMaterial({ uniforms: { uSoft: { value: this.soft.texture }, uTexel: { value: new Vector2() }, uSun: { value: this.sun } }, vertexShader: glsl.screenVertex, fragmentShader: glsl.bloomFragment });
-  private past = new Matrix4();
-  private last = new Matrix4();
   private ray = new Vector4();
-  private moving = { value: 0 };
   private finish = new ShaderMaterial({
     uniforms: {
       uMap: { value: this.sharp.texture }, uSoft: { value: this.soft.texture }, uBloom: { value: this.haze.texture }, uTexel: { value: new Vector2() }, uPart: { value: this.part },
-      ...surface, ...picture, uPast: { value: this.past }, uRay: { value: this.ray }, uMoving: this.moving,
+      ...surface, ...picture,
     },
-    defines: { STEPS: 8 },
+    defines: { NOISE: RECORD ? '.004' : 'mix(.022, .004, uRest)' },
     vertexShader: glsl.screenVertex,
     fragmentShader: glsl.filmFragment,
   });
@@ -110,15 +109,24 @@ export class Film {
     vertexShader: glsl.screenVertex, fragmentShader: glsl.touchFragment, ...add, depthTest: false,
   });
 
+  /** A picture with all pixels that the processor has not finished yet. */
+  private drawing?: WebGLSync;
+
   /** Not even the smallest picture moves smoothly. */
   stuck = false;
 
   /** `slow` = there is no graphics chip, or it is too weak for a sharp moving picture. */
   constructor(public slow: boolean) {
     this.quad.frustumCulled = false;
-    if (slow) this.finish.defines.STEPS = 4;
     this.flat.add(this.quad);
     for (const m of [this.shrink, this.bokeh, this.bloom, this.finish, this.copy]) m.depthTest = m.depthWrite = false;
+  }
+
+  /** Has all shaders made while the film plays. Otherwise the page would stop for a second before the first live picture. */
+  warm(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera) {
+    const passes = new Scene();
+    for (const m of [this.shrink, this.bokeh, this.bloom, this.finish, this.copy, this.touch]) passes.add(new Mesh(cover, m));
+    return Promise.all([scene, air, passes].map((s) => gl.compileAsync(s, camera)));
   }
 
   /** This view has fewer pixels while it moves, and is drawn once more with all of them as soon as nothing moves. */
@@ -149,10 +157,10 @@ export class Film {
       this.half.setSize(x, y);
       this.soft.setSize(x, y);
       this.haze.setSize(x >> 1, y >> 1);
-      if (now.rest) this.kept.setSize(w, h);
       for (const m of [this.shrink, this.bokeh, this.bloom]) m.uniforms.uTexel.value.set(1 / x, 1 / y);
       this.bokeh.uniforms.uSize.value = y * 0.021;
     }
+    if (now.rest) this.kept.setSize(w, h);
 
     this.size = this.sizes[place] ??= { scale: this.sizes[place - 1]?.scale ?? (place < 0 && !this.slow ? 0.8 : 1), most: 1 };
     const way = this.size.scale - this.scale;
@@ -262,19 +270,15 @@ export class Film {
   }
 
   /**
-   * `cut` = the camera jumped, so there is no movement to blur. `place` = number of the view, -1 in flight.
-   * `rest` = nothing moves, so this picture has all pixels. `done` = it is there already.
+   * `place` = number of the view, -1 in flight. `rest` = nothing moves, so this picture has all pixels. `done` = it is there already.
+   * `filmed` = the film covers it until it is finished, so the page does not have to wait. Returns whether it is on the screen.
    */
-  render(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, dt: number, { cut, place, rest, done }: { cut: boolean; place: number; rest: boolean; done: boolean }) {
-    this.fit(gl, dt, place, rest);
+  render(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, dt: number, { place, rest, done, filmed }: { place: number; rest: boolean; done: boolean; filmed: boolean }) {
+    this.fit(gl, dt, place, rest || RECORD);
     picture.uStill.value = this.sharp.texture;
 
-    // Where every point was one frame ago.
     const p = camera.projectionMatrix.elements;
     this.ray.set(1 / p[0], 1 / p[5], p[8], p[9]);
-    this.past.multiplyMatrices(this.last, camera.matrixWorld);
-    this.last.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.moving.value = cut || rest ? 0 : 0.6;
 
     // The light at the end of the street sends rays past everything that stands in front of it.
     this.sun.copy(SUN).transformDirection(camera.matrixWorldInverse);
@@ -298,13 +302,25 @@ export class Film {
     };
     if (now.rest) {
       const moving = [surface.uHand.value, surface.uWave.value, surface.uAsk.value];
-      if (done) this.follow(dt);
-      else {
+      const g = gl.getContext() as WebGL2RenderingContext;
+      if (done) {
+        if (this.drawing) {
+          if (g.getSyncParameter(this.drawing, g.SYNC_STATUS) !== g.SIGNALED) return false;
+          g.deleteSync(this.drawing);
+          this.drawing = undefined;
+        }
+        this.follow(dt);
+      } else {
         // What stays in the picture must not hold a light that moves on.
         const on = moving.map((light) => light.w);
         for (const light of moving) light.w = 0;
         draw();
         moving.forEach((light, i) => (light.w = on[i]));
+        if (filmed) {
+          this.drawing = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+          g.flush();
+          return false;
+        }
       }
       this.camera.value = camera.matrixWorld;
       const { coarse } = this.size;
@@ -332,12 +348,15 @@ export class Film {
       if (moving.some((light) => light.w > 0.02)) this.pass(gl, this.touch, null);
       if (!coarse) light();
       gl.autoClear = true;
-      return;
+      return true;
     }
-    if (this.timer && !rest) return this.measure(gl, this.timer, draw);
-    draw();
-    if (rest) return;
-    if (this.slow) this.pace(dt);
-    else this.guess(dt);
+    if (this.timer && !rest && !RECORD) this.measure(gl, this.timer, draw);
+    else {
+      draw();
+      if (rest || RECORD) return true;
+      if (this.slow) this.pace(dt);
+      else this.guess(dt);
+    }
+    return true;
   }
 }

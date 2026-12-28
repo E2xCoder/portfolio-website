@@ -156,6 +156,7 @@ const PICTURE = /* glsl */ `
 uniform float uDim, uFade;
 uniform vec2 uFoot, uHead; // heights where the darkening below and above starts and where it is complete
 uniform vec4 uShade;       // darkening behind text: left, right, bottom, top
+uniform vec4 uCrop;        // the part of the film's picture that this one shows: left, bottom, width, height
 
 vec3 agx(vec3 c) {
   c = mat3(.842479062253094, .0423282422610123, .0423756549057051, .0784335999999992, .878468636469772, .0784336, .0792237451477643, .0791661274605434, .879142973793104) * c;
@@ -168,6 +169,7 @@ vec3 agx(vec3 c) {
 }
 
 vec3 develop(vec3 c, vec2 at) {
+  at = uCrop.xy + at * uCrop.zw;
   vec2 p = at - .5;
   c *= 1. - dot(p, p) * .9;
   float shade = (1. - uDim) * (1. - uShade.x * smoothstep(.72, .28, at.x) - uShade.y * smoothstep(.28, .72, at.x));
@@ -467,11 +469,12 @@ void main() {
   p += d * over * end;
   vAt = vec4(position.x * len + over * end, position.y * wide, hue.w, soft);
   p += normalize(cross(d, p)) * vAt.y;
-  vRun = vec4(len, behind, flat_, -p.z - .25);
+  // It lies on the board, and the board must not cut it.
+  float front = p.z + .25 + wide * .5;
+  vRun = vec4(len, behind, flat_, -front);
   vHue = hue.rgb;
   gl_Position = projectionMatrix * vec4(p, 1.);
-  // It lies on the board, and the board must not cut it.
-  vec4 near = projectionMatrix * vec4(p.xy, p.z + .25 + wide * .5, 1.);
+  vec4 near = projectionMatrix * vec4(p.xy, min(front, -.21), 1.);
   gl_Position.z = near.z / near.w * gl_Position.w;
 }
 `;
@@ -1172,9 +1175,7 @@ export const filmFragment = /* glsl */ `
 precision highp float;
 uniform sampler2D uMap, uSoft, uBloom;
 uniform vec2 uTexel, uPart; // size of one point of the scene, and the part of its texture that it fills
-uniform float uTime, uOn, uLens, uFocus, uMoving, uRest;
-uniform vec4 uRay;   // from a place in the picture to a direction
-uniform mat4 uPast;  // from there to the picture before this one
+uniform float uTime, uRest;
 varying vec2 vUv;
 
 ${GRAIN}${PICTURE}
@@ -1204,39 +1205,16 @@ vec3 smoothed(vec2 uv) {
 
 // Every read inside a branch names its level (textureLod). Otherwise Windows makes all of them for every pixel.
 void main() {
-  vec2 p = vUv - .5;
-  vec4 sharp = scene(vUv), soft = texture2D(uSoft, vUv);
+  vec4 soft = texture2D(uSoft, vUv);
   if (soft.a > 0.) {
     soft = vec4(0.);
     for (int i = 0; i < 4; i++) soft += textureLod(uSoft, vUv + (vec2(i & 1, i >> 1) - .5) * 1.3 / vec2(textureSize(uSoft, 0)), 0.) * .25;
   }
-  vec3 c = sharp.rgb;
-  float size = 0.;
-  if (uMoving > 0.) {
-    // The blur value gives the depth, the depth gives the place in the last picture: smear along the way from there.
-    float depth = uFocus / max(1. - sharp.a / uLens, .01);
-    vec4 old = uPast * vec4((vUv * 2. - 1. + uRay.zw) * uRay.xy * depth, -depth, 1.);
-    vec2 way = (vUv - old.xy / old.w * .5 - .5) * uMoving;
-    size = old.w > 0. ? length(way) : 0.;
-    if (size > .0012) {
-      way *= min(1., .06 / size);
-      float jitter = grain(gl_FragCoord.xy + 5.);
-      c = mix(c, soft.rgb, soft.a);
-      for (int i = 0; i < STEPS; i++) {
-        vec2 q = vUv + way * ((float(i) + jitter) / float(STEPS) - .5);
-        vec4 a = scene(q), b = textureLod(uSoft, q, 0.);
-        c += mix(min(a.rgb, 40.), b.rgb, b.a);
-      }
-      c /= float(STEPS + 1);
-    }
-  }
-  if (size <= .0012) {
-    if (soft.a < 1.) c = smoothed(vUv);
-    c = mix(c, soft.rgb, soft.a);
-  }
+  vec3 c = soft.rgb;
+  if (soft.a < 1.) c = mix(smoothed(vUv), c, soft.a);
   c += texture2D(uBloom, vUv).rgb * .11;
   c = develop(c, vUv);
-  c += (grain(gl_FragCoord.xy + fract(uTime) * 61.) - .5) * mix(.022, .004, uRest);
+  c += (grain(gl_FragCoord.xy + fract(uTime) * 61.) - .5) * NOISE;
   gl_FragColor = vec4(c, 1.);
 }
 `;

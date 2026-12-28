@@ -7,7 +7,7 @@ import { HITS } from './City';
 import { air, glowing, LIVE, MOVING, picture, size } from './film';
 import { FLOOR } from './path';
 import * as glsl from './shaders';
-import { add, now, surface, uniforms } from './surface';
+import { add, chance, now, surface, uniforms } from './surface';
 
 /** 1 right after the contact form was sent. */
 export const burst = { value: 0 };
@@ -91,7 +91,7 @@ export function Sparks({ board }: { board: Board }) {
   const { geometry, material } = useMemo(() => {
     const count = 620;
     const geometry = repeat(count, quad);
-    geometry.setAttribute('seed', new InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, Math.random), 4));
+    geometry.setAttribute('seed', new InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, chance(7)), 4));
     const material = new ShaderMaterial({
       uniforms: { ...uniforms, uAround: { value: now.eye }, uMove: move, uEdge: { value: board.plan.edge }, uBurst: burst, uDim: picture.uDim, uSize: size },
       vertexShader: glsl.sparkVertex,

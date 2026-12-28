@@ -3,6 +3,9 @@ import type { View } from './path';
 
 export const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
+/** The same numbers on every visit, so that the film of the flights has the same grain and dust as the live picture. */
+export const chance = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
 /** Shared by every surface. */
 export const surface = {
   uTime: { value: 0 },

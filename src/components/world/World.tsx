@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { advance, Canvas, useFrame, useThree } from '@react-three/fiber';
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, MathUtils, RepeatWrapping, TextureLoader, Vector2, Vector3, type Group, type PerspectiveCamera } from 'three';
 import { live } from '@/lib/live';
 import { loadBoard, type Board } from './board';
@@ -10,13 +10,15 @@ import { Film, picture } from './film';
 import { burst, move, Packets, Sparks, Streaks } from './Lights';
 import { FLOOR, route, SHOTS } from './path';
 import { Prints } from './Prints';
-import { ease, now, panels, surface } from './surface';
+import { Projector } from './projector';
+import { clock, first, OPENED, pictureAt, placeOf, RECORD, SHAPE } from './reel';
+import { chance, ease, now, panels, surface } from './surface';
 import { Hall, Mind, Tunnels } from './Under';
 
 function noise() {
   const size = 256;
-  const data = new Uint8Array(size * size * 4);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 255;
+  const next = chance(3);
+  const data = Uint8Array.from({ length: size * size * 4 }, () => next() * 255);
   const t = new DataTexture(data, size, size);
   t.wrapS = t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter;
@@ -45,8 +47,14 @@ const side = new Vector3();
 const ray = new Vector3();
 const last = new Vector3();
 
+/** What the script that makes the film sets and calls. */
+const record = { picture: 0, advance, first };
+if (RECORD) Object.assign(window, { record });
+
 function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean; slow: boolean; onStuck: () => void }) {
   const film = useMemo(() => new Film(slow), [slow]);
+  const projector = useMemo(() => (slow && !calm ? new Projector() : undefined), [slow, calm]);
+  const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
   const state = useRef({
     stops: [] as Stop[],
@@ -73,7 +81,18 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
     rest: false,
     done: false,
     key: '',
+    /** The film of the flights can be shown in this window, the number of its picture, and whether the live one has taken over. */
+    filmed: false,
+    picture: 0,
+    live: false,
+    /** Whether the shaders for the live picture are made. */
+    warm: undefined as boolean | undefined,
   }).current;
+
+  useEffect(() => {
+    projector?.open(gl.domElement);
+    return () => projector?.close();
+  }, [gl, projector]);
 
   useEffect(() => {
     const measure = () => {
@@ -122,7 +141,7 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
 
   // The camera moves first, then everything that depends on it, then the picture is drawn.
   useFrame(({ camera, size }, dt) => {
-    if (!state.stops.length) return;
+    if (!state.stops.length || (projector && projector.works === undefined)) return;
     const cam = camera as PerspectiveCamera;
     const step = Math.min(dt, 0.05);
     const aspect = size.width / size.height;
@@ -130,23 +149,26 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
       now.stir = true;
       state.aspect = aspect;
       state.stops = stops();
-      state.way = route(state.stops.map((s) => s.shot), aspect, state.stops.map((s) => s.top / size.height));
+      const names = state.stops.map((s) => s.shot);
+      state.filmed = RECORD || !!projector?.fits(names, aspect);
+      state.way = route(names, state.filmed ? SHAPE : aspect, state.stops.map((s) => s.top / size.height));
     }
 
     const gap = window.scrollY - state.y;
 
     // Too slow for sharp moving pictures? Then the world stands still as soon as the camera has arrived, and only its lights go on.
-    if (!calm && (state.age < 4.3 || state.jump || state.fade < 1 || Math.abs(gap) > size.height / 100)) now.stir = true;
+    if (!calm && (state.age < (state.filmed ? OPENED : 4.3) || state.jump || state.fade < 1 || Math.abs(gap) > size.height / 100)) now.stir = true;
     state.still = now.stir ? 0 : state.still + dt;
-    state.rest = calm || (film.rests(state.place) && state.still > 0.25);
+    state.rest = calm || (film.rests(state.place) && state.still > (state.filmed ? 0.6 : 0.25));
     now.rest = state.rest && !calm && !now.quiet;
     if (now.stir || !state.rest) state.done = false;
     now.stir = false;
-    state.time += Math.min(dt, 0.1);
-    surface.uTime.value = calm ? 40 : state.time;
-    surface.uRest.value = Number(now.rest);
     board.detail(!film.slow || state.rest);
     if (!state.done || calm) aim(cam, size.height, aspect, dt);
+    // The lights go on from where they are in the film.
+    state.time = state.filmed && !state.live ? clock(state.picture) : state.time + Math.min(dt, 0.1);
+    surface.uTime.value = calm ? 40 : state.time;
+    surface.uRest.value = Number(now.rest);
     if (state.done && now.quiet) return;
 
     // The visitor's light hangs above the point under the cursor.
@@ -172,9 +194,12 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
     const step = Math.min(dt, 0.05);
     const page = window.scrollY;
     const gap = page - state.y;
-    if (!state.rest) state.age += Math.min(dt, 0.1);
-    now.age = state.age;
-    now.open = calm ? 1 : 1 - (1 - Math.min(now.age / 3.4, 1)) ** 3;
+    const { filmed } = state;
+    const late = projector?.late ?? 0;
+    // The film shows the opening only at the top of the page, and does not hold up a visitor who scrolls. If it does not come, the opening is over.
+    const opening = filmed && state.age < OPENED;
+    if (opening && (state.y > height / 100 || late > 1.5)) [state.age, state.fade] = [OPENED, 0];
+    else if (!state.rest && !(opening && late)) state.age += Math.min(dt, 0.1) * (opening && gap > height / 100 ? 3 : 1);
 
     // Links jump far. There the picture goes dark, and the camera waits for the page to stand still at the new place.
     state.cut = false;
@@ -189,8 +214,12 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
         state.cut = true;
       }
     } else {
-      state.y += gap * ease(5, step);
-      state.fade = Math.min(1, state.fade + step / 0.6);
+      // With the film the camera brakes evenly at the end. If it crept, the last pictures would stand out one by one.
+      const way = Math.abs(gap);
+      const least = filmed ? Math.sqrt(way * height * 0.03) * 5 * step : 0;
+      if (!opening) state.y += Math.sign(gap) * Math.min(way, Math.max(way * ease(5, step), least));
+      // The picture stays dark until the film is there.
+      if (!filmed || !late || late > 2) state.fade = Math.min(1, state.fade + step / 0.6);
     }
     state.page = page;
 
@@ -212,7 +241,14 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
       state.key = key;
     }
 
-    const view = state.way!(p, state.read);
+    let { read } = state;
+    now.age = state.age;
+    if (filmed) {
+      state.picture = RECORD ? record.picture : state.age < OPENED ? Math.floor(state.age * 60) : pictureAt(p, read);
+      ({ p, read, age: now.age } = placeOf(state.picture));
+    }
+    now.open = calm ? 1 : 1 - (1 - Math.min(now.age / 3.4, 1)) ** 3;
+    const view = state.way!(p, read);
     if (view.later !== now.later) state.cut = true;
     now.view = view;
     now.later = view.later;
@@ -239,7 +275,10 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
     cam.rotateZ(view.roll + Math.sin(now.age * 0.37) * 0.006 * inside);
     cam.rotateY(-mx * 0.085 * flight + Math.sin(now.age * 0.21) * 0.008);
     cam.rotateX(my * 0.05 * flight + Math.sin(now.age * 0.16) * 0.004);
-    cam.fov = view.open + (1 - now.open) * 10;
+    // The window shows a part of the film's picture, and the live picture shows the same one.
+    const [across, high] = filmed ? [Math.min(aspect / SHAPE, 1), Math.min(SHAPE / aspect, 1)] : [1, 1];
+    picture.uCrop.value.set(view.place[0] * (1 - across), (1 - view.place[1]) * (1 - high), across, high);
+    cam.fov = 2 * MathUtils.radToDeg(Math.atan(Math.tan(MathUtils.degToRad((view.open + (1 - now.open) * 10) / 2)) * high));
     cam.near = 0.2;
     cam.far = 130;
     cam.aspect = aspect;
@@ -265,13 +304,30 @@ function Director({ board, calm, slow, onStuck }: { board: Board; calm: boolean;
     picture.uDim.value = view.dim;
   }
 
-  useFrame(({ gl, scene, camera }, dt) => {
-    if ((state.done && !now.rest) || !now.view) return;
+  useFrame(({ gl, scene, camera, size }, dt) => {
+    if (!now.view) return;
+    if (projector && state.filmed) {
+      projector.seek(state.picture, dt, now.view.place, state.fade, size);
+      if (state.warm === undefined) {
+        state.warm = false;
+        film.warm(gl, scene, camera as PerspectiveCamera).then(() => (state.warm = true));
+      }
+      // Where the picture is dark anyway, the page waits longer for the film.
+      const patience = state.age < OPENED || !state.fade ? 2 : 0.3;
+      if (projector.late < patience && !(state.rest && state.warm)) {
+        state.live = state.done = false;
+        // The lights are elsewhere in the film, so the live picture fades into it. In flight that would only smear.
+        return projector.show(now.view.flight < 0.1);
+      }
+    }
+    if (state.done && !now.rest) return;
     const best = panels.reduce((a, b) => (b.on > a.on ? b : a));
     surface.uPanelOn.value = best.on;
     surface.uPanelMap.value = best.map;
     surface.uPanel.value = best.back;
-    film.render(gl, scene, camera as PerspectiveCamera, dt, state);
+    const shown = film.render(gl, scene, camera as PerspectiveCamera, dt, state);
+    if (shown) projector?.hide(state.rest);
+    state.live = shown && state.rest;
     state.done = state.rest;
     if (film.stuck) onStuck();
     // The hint in the opening promises a light that follows the cursor.
@@ -328,7 +384,7 @@ export default function World({ slow, onReady, onFail, ...props }: Props) {
 
   const own = board && { board, calm };
   return (
-    <Canvas flat linear dpr={1} frameloop={calm ? 'demand' : 'always'} gl={{ antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' }}>
+    <Canvas flat linear dpr={1} frameloop={RECORD ? 'never' : calm ? 'demand' : 'always'} gl={{ antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' }}>
       {own && (
         <>
           <Street>
