@@ -65,9 +65,9 @@ export default function Home() {
             <Scene key={shot} id={shot} shot={shot} hold={70} gap={shot === 'cloud' ? 60 : 0} className={`items-end pb-8 wide:items-center wide:pb-0 short:items-end short:pb-4 ${side === 'right' ? 'wide:justify-end' : ''}`}>
               <div className="w-full max-w-[34rem] wide:w-[39%] short:w-[47%]">
                 <h2 className="title">{title}</h2>
-                <p className="mt-[min(1.25rem,2.4svh)] text-[clamp(1rem,4.6vw,1.125rem)] leading-relaxed wide:text-xl wide:leading-relaxed short:mt-2 short:text-[clamp(0.8125rem,4.2svh,1rem)] short:leading-snug">{text}</p>
+                <p className="mt-[min(1.25rem,2.4svh)] text-pretty text-[clamp(1rem,4.6vw,1.125rem)] leading-relaxed wide:text-xl wide:leading-relaxed short:mt-2 short:text-[clamp(0.8125rem,4.2svh,1rem)] short:leading-snug">{text}</p>
                 <Demo />
-                <p className="mt-4 text-balance text-muted short:hidden">{note}</p>
+                <p className="mt-4 text-balance text-muted wide:text-[clamp(1rem,2.2svh,1.125rem)] short:hidden">{note}</p>
               </div>
             </Scene>
           );
@@ -81,7 +81,7 @@ export default function Home() {
             </a>
             <div className="w-full max-w-[30rem] wide:w-[34%]">
               <h3 className="title">{title}</h3>
-              <p className="mt-[min(1.25rem,2.4svh)] text-[clamp(1rem,4.6vw,1.125rem)] leading-relaxed short:mt-3 short:text-base">{text}</p>
+              <p className="mt-[min(1.25rem,2.4svh)] text-pretty text-[clamp(1rem,4.6vw,1.125rem)] leading-relaxed short:mt-3 short:text-base">{text}</p>
               <ul className="mt-[min(1.25rem,2.4svh)] flex flex-wrap gap-x-5 gap-y-1 text-muted short:hidden">
                 {tech.map((name) => (
                   <li key={name}>{name}</li>
@@ -104,7 +104,7 @@ export default function Home() {
                   <a href={link} target="_blank" rel="noopener noreferrer" className="row">
                     <span className="text-xl font-medium short:text-lg">{title}</span>
                     <span className="text-muted">{side}</span>
-                    <span className="col-span-2 text-muted">{note}</span>
+                    <span className="col-span-2 text-pretty text-muted">{note}</span>
                   </a>
                 </li>
               ))}
@@ -131,8 +131,8 @@ export default function Home() {
         <section id="contact" data-shot="contact" className="flex min-h-svh flex-col justify-between pt-28 wide:pt-[17svh]">
           <div className="wrap grid gap-12 wide:grid-cols-[1fr_1.1fr] wide:gap-20">
             <Rise>
-              <h2 className="title">Let&apos;s connect</h2>
-              <p className="mt-6 max-w-[34ch] text-balance text-lg leading-relaxed wide:text-xl wide:leading-relaxed">Send me a message. I&apos;d love to hear from you.</p>
+              <h2 className="title">Let’s connect</h2>
+              <p className="mt-6 max-w-[34ch] text-balance text-lg leading-relaxed wide:text-xl wide:leading-relaxed">Send me a message. I’d love to hear from you.</p>
               <ul className="mt-6 flex gap-8">
                 <li>
                   <a href="https://www.linkedin.com/in/emreern7/" target="_blank" rel="noopener noreferrer" className="link">

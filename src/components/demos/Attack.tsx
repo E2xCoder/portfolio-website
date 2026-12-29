@@ -35,7 +35,7 @@ export default function Attack() {
       <button type="button" onClick={start} className="btn">
         {tries.length ? 'Attack again' : 'Start an attack'}
       </button>
-      <div aria-live="polite" className="log mt-5 min-h-[4.75rem] text-[0.95rem] leading-6 wide:min-h-[9.5rem] short:mt-2 short:min-h-[2.75rem] short:whitespace-nowrap short:text-sm short:leading-5">
+      <div aria-live="polite" className="log mt-5 min-h-[4.75rem] text-[0.95rem] leading-6 wide:min-h-[9.5rem] wide:text-base short:mt-2 short:min-h-[2.75rem] short:whitespace-nowrap short:text-sm short:leading-5">
         <ol>
           {tries.map((time, i) => (
             <li key={i} className={`appear ${caught ? 'text-muted short:text-paper' : ''}`}>

@@ -130,7 +130,7 @@ export const SHOTS: Record<string, Shot> = {
     via: [[-0.8, 1.8]], rush: 26, follow: 0.6,
     tall: { wide: 9.4, high: 6.6, turn: -5, rise: 11, place: [0.5, 0.52], shade: [0, 0, 0.92, 0], via: [[-0.6, 4.2]] },
   },
-  more: { at: [0, 0, 146], turn: 8, rise: 34, wide: 26, place: [0.5, 0.56], lens: 0.2, travel: [0, 2], shade: [0.92, 0, 0, 0], dim: 0.6, follow: 0, tall: { wide: 14, lens: 1.2, shade: [0, 0, 0, 0], dim: 0.84 } },
+  more: { at: [0, 0, 146], turn: 8, rise: 34, wide: 26, place: [0.5, 0.56], lens: 0.2, travel: [0, 2], shade: [0.92, 0, 0, 0], dim: 0.6, follow: 0, tall: { wide: 14, high: 5, place: [0.5, 0.5], lens: 0.3, shade: [0, 0, 0.97, 0], dim: 0 } },
   skills: {
     at: [0, 0, 152], turn: -9, rise: 54, wide: 27, place: [0.5, 0.56], lens: 0.3, travel: [0, 1.5], shade: [0.35, 0, 0, 0.9], follow: 0,
     tall: { wide: 9.8, rise: 60, turn: -5, place: [0.48, 0.58], travel: [0, 8], shade: [0, 0, 0, 1] },

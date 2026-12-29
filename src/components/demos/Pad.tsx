@@ -121,12 +121,12 @@ export default function Pad() {
         <p aria-live={mine ? 'polite' : 'off'} className="min-h-[5.5rem] short:min-h-0">
           {answer ? (
             <>
-              <span className="block text-muted">It reads a</span>
+              <span className="block text-muted">It reads {answer.digit === 8 ? 'an' : 'a'}</span>
               <span className="display block text-6xl font-medium leading-none text-gold tabular-nums short:text-4xl">{answer.digit}</span>
               <span className="mt-1 block text-muted">{Math.round(answer.sure * 100)}% sure</span>
             </>
           ) : (
-            <span className="text-muted">Draw a digit from 0 to 9.</span>
+            <span className="block text-balance text-muted">Any digit from 0 to 9.</span>
           )}
         </p>
         <button type="button" onClick={again} className="link -mb-2 mt-2">
